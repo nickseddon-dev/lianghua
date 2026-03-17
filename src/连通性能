@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>一切的联系 - 量化指挥系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;900&family=Noto+Serif+SC:wght@900&display=swap');
+
+        :root {
+            --bg-base: #111114;
+            --panel-bg: #1a1a1e;
+            --purple-main: #a855f7;
+            --purple-glow: rgba(168, 85, 247, 0.4);
+            --green-active: #22c55e;
+            --gray-line: #3f3f46;
+        }
+
+        body {
+            background-color: var(--bg-base);
+            color: #e5e7eb;
+            font-family: 'Inter', -apple-system, sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* 顶部标题特写字体 */
+        .title-serif {
+            font-family: 'Noto Serif SC', serif;
+        }
+
+        /* 架构图容器 */
+        .arch-container {
+            position: relative;
+            width: 100%;
+            max-width: 1400px;
+            aspect-ratio: 16 / 10;
+            background-image: 
+                linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+            background-position: center center;
+            margin: 2rem auto;
+            border-radius: 16px;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.8);
+            overflow: hidden;
+        }
+
+        /* 虚线分组框 */
+        .group-box {
+            position: absolute;
+            border: 1px dashed var(--gray-line);
+            border-radius: 16px;
+            pointer-events: none;
+        }
+        .group-label {
+            position: absolute;
+            top: -10px;
+            left: 20px;
+            background: var(--bg-base);
+            padding: 0 10px;
+            color: #71717a;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        /* 节点卡片基础样式 */
+        .node-card {
+            position: absolute;
+            background: rgba(26, 26, 30, 0.8);
+            border: 1px solid #3f3f46;
+            border-radius: 12px;
+            backdrop-filter: blur(8px);
+            display: flex;
+            flex-direction: column;
+            padding: 1rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transition: transform 0.2s, border-color 0.2s;
+            z-index: 10;
+        }
+        .node-card:hover {
+            transform: translateY(-2px);
+            border-color: #52525b;
+        }
+
+        /* 紫色高亮节点 */
+        .node-purple {
+            border-color: rgba(168, 85, 247, 0.4);
+            box-shadow: 0 0 20px rgba(168, 85, 247, 0.05);
+        }
+        .node-purple h3 { color: var(--purple-main); }
+
+        /* 状态绿点 */
+        .dot-green {
+            width: 6px;
+            height: 6px;
+            background-color: var(--green-active);
+            border-radius: 50%;
+            box-shadow: 0 0 8px var(--green-active);
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+        }
+
+        /* 日志流样式 */
+        .log-container {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            line-height: 1.4;
+            overflow-y: hidden;
+            flex-grow: 1;
+            margin-top: 8px;
+            mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+        }
+
+        /* SVG 数据流动画路径 */
+        svg.connections {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+        }
+        .flow-path {
+            fill: none;
+            stroke: #3f3f46;
+            stroke-width: 1.5;
+            stroke-dasharray: 4, 4;
+        }
+
+        /* AI 模态框样式 */
+        .ai-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+        }
+        .ai-modal.active { display: flex; }
+        .ai-content {
+            background: rgba(26, 26, 30, 0.95);
+            border: 1px solid var(--purple-main);
+            border-radius: 12px;
+            width: 90%;
+            max-width: 600px;
+            max-height: 80vh;
+            overflow-y: auto;
+            padding: 24px;
+            box-shadow: 0 0 40px rgba(168, 85, 247, 0.2);
+        }
+        .loading-spinner {
+            border: 3px solid rgba(168, 85, 247, 0.2);
+            border-top: 3px solid var(--purple-main);
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <!-- 顶部标题 -->
+    <div class="text-center mt-12 mb-4">
+        <div class="w-8 h-1 bg-purple-600 mx-auto mb-4"></div>
+        <h1 class="text-4xl font-black text-white title-serif tracking-widest mb-3">一切的联系</h1>
+        <p class="text-gray-400 text-sm max-w-xl mx-auto">
+            一个模块化架构，每个组件协同工作。消息在你的节点、服务和市场之间流动。
+        </p>
+    </div>
+
+    <!-- 核心架构图仪表盘 -->
+    <div class="arch-container">
+        
+        <!-- 背景连线 (SVG) -->
+        <svg class="connections" viewBox="0 0 1600 1000" preserveAspectRatio="none">
+            <!-- 路径定义 -->
+            <path id="p-n1-exec" class="flow-path" d="M 224 300 C 224 360, 352 350, 352 420" />
+            <path id="p-n2-exec" class="flow-path" d="M 480 300 C 480 360, 352 350, 352 420" />
+            <path id="p-exec-risk" class="flow-path" d="M 480 480 L 608 480" />
+            <path id="p-risk-mkt" class="flow-path" d="M 864 480 C 980 480, 980 430, 1088 430" />
+            <path id="p-exec-bus" class="flow-path" d="M 352 540 C 352 600, 520 590, 520 660" />
+            <path id="p-risk-bus" class="flow-path" d="M 736 540 C 736 600, 696 590, 696 660" />
+            <path id="p-bus-met" class="flow-path" d="M 768 730 C 860 730, 860 670, 960 670" />
+            <path id="p-bus-log" class="flow-path" d="M 768 730 C 860 730, 860 850, 960 850" />
+            <path id="p-met-dash" class="flow-path" d="M 1184 670 L 1280 670" />
+
+            <!-- 数据流光点动画 (对应图例中的紫色数据流) -->
+            <circle r="4" fill="#a855f7" filter="drop-shadow(0 0 6px #a855f7)">
+                <animateMotion dur="2s" repeatCount="indefinite"><mpath href="#p-n1-exec"/></animateMotion>
+            </circle>
+            <circle r="4" fill="#a855f7" filter="drop-shadow(0 0 6px #a855f7)">
+                <animateMotion dur="2.5s" repeatCount="indefinite"><mpath href="#p-n2-exec"/></animateMotion>
+            </circle>
+            <circle r="5" fill="#a855f7" filter="drop-shadow(0 0 8px #a855f7)">
+                <animateMotion dur="1s" repeatCount="indefinite"><mpath href="#p-exec-risk"/></animateMotion>
+            </circle>
+            <circle r="4" fill="#a855f7" filter="drop-shadow(0 0 6px #a855f7)">
+                <animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#p-exec-bus"/></animateMotion>
+            </circle>
+            <circle r="4" fill="#a855f7" filter="drop-shadow(0 0 6px #a855f7)">
+                <animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#p-risk-bus"/></animateMotion>
+            </circle>
+            <circle r="4" fill="#a855f7" filter="drop-shadow(0 0 6px #a855f7)">
+                <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#p-bus-met"/></animateMotion>
+            </circle>
+            <circle r="4" fill="#a855f7" filter="drop-shadow(0 0 6px #a855f7)">
+                <animateMotion dur="2s" repeatCount="indefinite"><mpath href="#p-bus-log"/></animateMotion>
+            </circle>
+        </svg>
+
+        <!-- 虚线分组 (完全还原原图) -->
+        <div class="group-box" style="left: 6%; top: 16%; width: 32%; height: 18%;">
+            <span class="group-label">用户节点</span>
+        </div>
+        <div class="group-box" style="left: 12%; top: 39%; width: 44%; height: 18%;">
+            <span class="group-label">执行层</span>
+        </div>
+        <div class="group-box" style="left: 56%; top: 58%; width: 40%; height: 36%;">
+            <span class="group-label">输出</span>
+        </div>
+
+        <!-- === 节点 HTML 元素 (百分比定位，内部嵌入真实仪表盘数据) === -->
+        
+        <!-- Node 1 -->
+        <div class="node-card" style="left: 8%; top: 22%; width: 12%; height: 8%;">
+            <h3 class="text-white font-bold text-lg">节点1</h3>
+            <span class="text-gray-500 text-xs">活节点 AWS</span>
+            <div class="dot-green"></div>
+        </div>
+
+        <!-- Node 2 -->
+        <div class="node-card" style="left: 24%; top: 22%; width: 12%; height: 8%;">
+            <h3 class="text-white font-bold text-lg">节点2</h3>
+            <span class="text-gray-500 text-xs">活节点 LOCAL</span>
+        </div>
+
+        <!-- Execution (处决) -->
+        <div class="node-card node-purple" style="left: 14%; top: 42%; width: 16%; height: 12%;">
+            <div class="dot-green"></div>
+            <h3 class="font-black text-xl title-serif">处决</h3>
+            <span class="text-purple-400/70 text-xs mb-3">VWAP / 视角</span>
+            <div class="mt-auto space-y-1">
+                <div class="flex justify-between text-[10px] text-gray-400">
+                    <span>频率: 240ms</span>
+                    <span class="text-green-500">+12%</span>
+                </div>
+                <div class="w-full bg-gray-800 h-1 rounded-full"><div class="bg-purple-500 w-3/4 h-full rounded-full"></div></div>
+            </div>
+        </div>
+
+        <!-- Risk (风险) -->
+        <div class="node-card node-purple" style="left: 38%; top: 42%; width: 16%; height: 12%;">
+            <div class="dot-green"></div>
+            <h3 class="font-black text-xl title-serif">风险</h3>
+            <span class="text-purple-400/70 text-xs mb-3">检查 | 控制</span>
+            <div class="mt-auto grid grid-cols-2 gap-2 text-[10px]">
+                <div class="bg-black/50 p-1.5 rounded border border-gray-800">
+                    <span class="text-gray-500 block">敞口</span>
+                    <span class="text-green-500 font-bold">SAFE</span>
+                </div>
+                <div class="bg-black/50 p-1.5 rounded border border-gray-800">
+                    <span class="text-gray-500 block">回撤</span>
+                    <span class="text-white font-bold">2.1%</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Market (场地) -->
+        <div class="node-card" style="left: 68%; top: 38%; width: 14%; height: 10%;">
+            <h3 class="text-white font-bold text-xl title-serif">场地</h3>
+            <span class="text-gray-500 text-xs">市场 Binance</span>
+            <div class="mt-auto flex gap-1">
+                <span class="inline-block w-2 h-2 bg-yellow-500 rounded-full"></span>
+                <span class="inline-block w-2 h-2 bg-blue-500 rounded-full"></span>
+            </div>
+        </div>
+
+        <!-- Message Bus (关联) -->
+        <div class="node-card node-purple" style="left: 28%; top: 66%; width: 20%; height: 14%;">
+            <div class="dot-green"></div>
+            <h3 class="font-black text-xl title-serif">关联</h3>
+            <span class="text-purple-400/70 text-xs">消息总线</span>
+            <div class="log-container" id="logStream">
+                <!-- JS 动态注入 -->
+            </div>
+        </div>
+
+        <!-- Metrics (指标) -->
+        <div class="node-card" style="left: 60%; top: 62%; width: 14%; height: 10%;">
+            <h3 class="text-white font-bold text-xl title-serif">指标</h3>
+            <span class="text-gray-500 text-xs mb-2">Alpha / Beta</span>
+            <div class="mt-auto flex justify-between text-[11px]">
+                <span class="text-gray-400">Sharpe: <strong class="text-white">3.4</strong></span>
+                <span class="text-gray-400">Sortino: <strong class="text-white">4.1</strong></span>
+            </div>
+        </div>
+
+        <!-- Dashboard (仪表盘) -->
+        <div class="node-card node-purple" style="left: 80%; top: 62%; width: 14%; height: 10%;">
+            <h3 class="font-black text-xl title-serif">仪表盘</h3>
+            <span class="text-purple-400/70 text-xs mb-1">Viz</span>
+            <div class="mt-auto flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="relative w-8 h-8">
+                        <svg class="w-full h-full transform -rotate-90">
+                            <circle cx="16" cy="16" r="14" stroke="#3f3f46" stroke-width="3" fill="none" />
+                            <circle cx="16" cy="16" r="14" stroke="#a855f7" stroke-width="3" fill="none" stroke-dasharray="88" stroke-dashoffset="24" />
+                        </svg>
+                    </div>
+                    <span class="text-lg font-black text-white">72%</span>
+                </div>
+                <button onclick="generateStrategyInsight()" class="p-2 bg-purple-900/40 hover:bg-purple-600/60 rounded border border-purple-500/50 transition-colors shadow-[0_0_10px_rgba(168,85,247,0.2)]" title="✨ AI 策略洞察">
+                    ✨
+                </button>
+            </div>
+        </div>
+
+        <!-- Log/Audit (日志) -->
+        <div class="node-card" style="left: 60%; top: 78%; width: 18%; height: 14%;">
+            <h3 class="text-white font-bold text-xl title-serif">日志</h3>
+            <span class="text-gray-500 text-xs mb-2">审计 Audit</span>
+            <button onclick="generateAuditReport()" class="mt-auto w-full py-2 bg-purple-900/30 hover:bg-purple-800/60 text-purple-300 text-[10px] rounded border border-purple-500/50 transition-colors uppercase tracking-widest flex items-center justify-center gap-2">
+                ✨ 提取 AI 审计快照
+            </button>
+        </div>
+
+    </div>
+
+    <!-- 底部图例 (完全还原) -->
+    <div class="flex items-center justify-center gap-12 text-sm text-gray-400 mt-4 mb-8">
+        <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-purple-500 shadow-[0_0_8px_#a855f7]"></span> 数据流
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded border-2 border-purple-500"></span> 职业服役
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_#22c55e]"></span> 活跃
+        </div>
+    </div>
+
+    <!-- AI 分析模态框 -->
+    <div id="ai-modal" class="ai-modal">
+        <div class="ai-content">
+            <div class="flex justify-between items-center mb-6 pb-4 border-b border-gray-800">
+                <h3 id="ai-modal-title" class="text-xl font-black title-serif text-white tracking-widest flex items-center gap-2"></h3>
+                <button onclick="closeAIModal()" class="text-gray-500 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            
+            <div id="ai-loading" class="flex flex-col items-center justify-center py-12 hidden">
+                <div class="loading-spinner mb-6"></div>
+                <p class="text-xs text-purple-400 font-mono animate-pulse">Gemini Neural Network Processing...</p>
+            </div>
+            
+            <div id="ai-result" class="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed font-mono"></div>
+        </div>
+    </div>
+
+    <script>
+        // 模拟核心消息总线的数据滚屏
+        const logStream = document.getElementById('logStream');
+        const messages = [
+            "<span class='text-purple-400'>[SYS]</span> AWS-TKY Node Heartbeat OK",
+            "<span class='text-gray-500'>[EXEC]</span> VWAP deviation calculated: -0.04%",
+            "<span class='text-green-400'>[RISK]</span> Margin sanity check passed.",
+            "<span class='text-purple-400'>[BUS]</span> Routing signal to Viz Dashboard",
+            "<span class='text-blue-400'>[MKT]</span> Binance WSS latency: 4ms",
+            "<span class='text-gray-500'>[AUDIT]</span> Payload encrypted and stored."
+        ];
+
+        function addLog() {
+            const p = document.createElement('div');
+            p.className = "mb-1 whitespace-nowrap opacity-80";
+            const time = new Date().toISOString().substring(11, 23);
+            p.innerHTML = `<span class="text-gray-600">[${time}]</span> ${messages[Math.floor(Math.random() * messages.length)]}`;
+            logStream.appendChild(p);
+            
+            if (logStream.children.length > 5) {
+                logStream.removeChild(logStream.firstChild);
+            }
+        }
+
+        setInterval(addLog, 1200);
+        addLog(); addLog(); addLog();
+
+        // --- Gemini API 核心集成 ---
+        const apiKey = ""; 
+
+        async function fetchGeminiWithBackoff(prompt, maxRetries = 5) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: {
+                    parts: [{ text: "你是一个搭载于顶级量化交易系统的极客AI助手。你的回复应当专业、精简、极具赛博朋克极客感。直接输出结论和建议，请勿使用寒暄语。" }]
+                }
+            };
+
+            let retries = 0;
+            const delays = [1000, 2000, 4000, 8000, 16000];
+
+            while (retries < maxRetries) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    return result.candidates?.[0]?.content?.parts?.[0]?.text || "NO DATA RETURNED.";
+                } catch (error) {
+                    retries++;
+                    if (retries >= maxRetries) {
+                        return `[SYS_ERROR] API Request Failed after ${maxRetries} attempts. Link severed.`;
+                    }
+                    await new Promise(resolve => setTimeout(resolve, delays[retries - 1]));
+                }
+            }
+        }
+
+        function showAIModal(title) {
+            document.getElementById('ai-modal').classList.add('active');
+            document.getElementById('ai-modal-title').innerHTML = `✨ ${title}`;
+            document.getElementById('ai-loading').classList.remove('hidden');
+            document.getElementById('ai-result').innerHTML = '';
+        }
+
+        function closeAIModal() {
+            document.getElementById('ai-modal').classList.remove('active');
+        }
+
+        async function generateAuditReport() {
+            showAIModal('全局系统审计报告');
+            const systemState = `[当前系统状态提取包]
+- 活动节点: Node 1 (AWS-TKY, 在线), Node 2 (LOCAL, 备份)
+- 处决核心: VWAP 频率 240ms, 追踪偏离度 -0.04%
+- 风险控制: 敞口 SAFE, 最大回撤控制在 2.1%
+- 数据总线: 通信延迟 4ms (Binance WSS)
+- 输出指标: 置信度 72%, Sharpe 3.4, Sortino 4.1
+根据以上底层状态流，生成一份结构化的系统健康度诊断书，并指出可能存在的单点故障风险。`;
+            
+            const result = await fetchGeminiWithBackoff(systemState);
+            document.getElementById('ai-loading').classList.add('hidden');
+            document.getElementById('ai-result').innerHTML = result;
+        }
+
+        async function generateStrategyInsight() {
+            showAIModal('AI 实时动能洞察');
+            const strategyState = `[量化指标输入流]
+- 绩效: 夏普比率(Sharpe) 3.4，索提诺比率(Sortino) 4.1
+- 综合 AI 置信度: 72%
+- 风险: 最大回撤 2.1%
+请基于这些表现数据，提供一小段当前市场的 Alpha 动能分析，并给出一个具体的系统微调建议（例如是否需要提高处决频率、收紧止损或是调整风险暴露度）。`;
+            
+            const result = await fetchGeminiWithBackoff(strategyState);
+            document.getElementById('ai-loading').classList.add('hidden');
+            document.getElementById('ai-result').innerHTML = result;
+        }
+    </script>
+</body>
+</html>
